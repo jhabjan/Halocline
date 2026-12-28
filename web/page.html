@@ -23,7 +23,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-he
 #note{min-height:3em}
 #how{color:var(--ink);padding:10px 14px;text-underline-offset:5px;text-decoration-color:#ffffff66}
 #visits{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);height:20px}
-@media(max-height:480px){#visits{left:auto;right:16px;bottom:12px;transform:none}}
+@media(max-height:480px){#visits{left:auto;right:16px;bottom:12px;transform:none}#start{padding:12px 24px}#start h1{font-size:clamp(30px,6vw,46px)}#play{margin:16px 0 8px;min-height:48px}#note{min-height:1.5em}}
+/* phones that can't be asked to turn the screen: turn the page instead */
+@media(orientation:portrait){body.turn{position:fixed;top:0;left:100%;width:100vh;width:100dvh;height:100vw;transform:rotate(90deg);transform-origin:0 0}}
 #bar{position:fixed;inset:auto 0 0 0;display:flex;align-items:center;gap:10px;padding:26px 16px 10px;background:linear-gradient(#0000,#000c);transition:opacity .35s}
 #bar button svg{display:block;margin:auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 #seek{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--lamp);cursor:pointer}
@@ -123,12 +125,13 @@ function texture(i, w, h, repeat, filter, fmt, source) {
 }
 
 function resize() {
-  const d = Math.min(devicePixelRatio || 1, 1920 / innerWidth, 2);
-  const w = Math.max(2, Math.round(innerWidth * d)), h = Math.max(2, Math.round(innerHeight * d));
+  const cw = canvas.clientWidth, ch = canvas.clientHeight, d = Math.min(devicePixelRatio || 1, 1920 / cw, 2);
+  const w = Math.max(2, Math.round(cw * d)), h = Math.max(2, Math.round(ch * d)), before = pic[0] * pic[1];
   if (canvas.width === w && canvas.height === h && tex[4]) return;
   canvas.width = w; canvas.height = h;
   pic = [Math.min(w, Math.floor(h * 2.39)), Math.min(h, Math.floor(w / 2.39) & ~1)];
   off = [(w - pic[0]) >> 1, (h - pic[1]) >> 1];
+  if (tex[4]) scale = Math.min(1, Math.max(.3, scale * Math.sqrt(before / (pic[0] * pic[1])))); // same work after turning a phone
   texture(4, ...pic, 0, 0, gl.RGBA16F);
   texture(5, ...pic, 0, 2, gl.RGBA16F);
   texture(6, ...pic, 0, 2, gl.RGBA16F);
@@ -280,6 +283,7 @@ function tick(stamp) {
   const t = Math.max(clock(), last);
   if (t >= LENGTH) {
     stop(); at = 0; $('bar').hidden = true; $('start').hidden = false;
+    if (touch) wide(false);
     $('play').textContent = 'Play again'; lastShot = -1; draw(37, 1 / 60); return;
   }
   const ms = draw(t, Math.max(t - last, .001));
@@ -290,7 +294,22 @@ function tick(stamp) {
 }
 const wake = () => { idle = wall() + 2.5; document.body.classList.remove('idle'); };
 
-$('play').onclick = () => run(0);
+/* ---------- phones: the film is 2.39:1, so play it sideways even when screen rotation is locked ---------- */
+const touch = matchMedia('(pointer:coarse)').matches;
+async function wide(on) {
+  const d = document;
+  let turned = false;
+  if (on) try {
+    if (!d.fullscreenElement) await d.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape'); turned = true;
+  } catch { /* iPhones have neither */ }
+  else if (d.fullscreenElement) await d.exitFullscreen().catch(() => {});
+  d.body.classList.toggle('turn', on && !turned);
+  refit();
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { document.body.classList.remove('turn'); refit(); } });
+
+$('play').onclick = () => { run(0); if (touch) wide(true); };
 $('pp').onclick = toggle;
 $('mute').onclick = () => {
   muted = !muted; if (gain) gain.gain.value = muted ? 0 : 1;
@@ -298,6 +317,7 @@ $('mute').onclick = () => {
   $('mute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
 };
 $('full').onclick = () => {
+  if (touch) return wide(!document.fullscreenElement && !document.body.classList.contains('turn'));
   const d = document, done = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.();
   done?.catch(() => {});
 };
@@ -316,11 +336,12 @@ addEventListener('keydown', e => {
   if (e.key === 'f') $('full').click();
   if (e.key === 'm') $('mute').click();
 });
-addEventListener('resize', () => {
+function refit() {
   if (!tex[4] || lost) return;
   resize(); key = '';
   if (!playing) for (let i = 0; i < 6; i++) draw($('start').hidden ? at : 37, 1 / 60);
-});
+}
+addEventListener('resize', refit);
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
 canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault(); lost = true; if (playing) stop();
