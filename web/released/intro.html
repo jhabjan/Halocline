@@ -21,6 +21,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-he
 #play{margin:34px 0 18px;padding:0 38px;min-height:54px;border-radius:27px;background:var(--lamp);color:#1c0f04;font-weight:500;font-size:18px}
 #play:disabled{background:#ffffff1f;color:var(--ink);cursor:default}
 #note{min-height:3em}
+#visits{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);height:20px}
 #bar{position:fixed;inset:auto 0 0 0;display:flex;align-items:center;gap:10px;padding:26px 16px 10px;background:linear-gradient(#0000,#000c);transition:opacity .35s}
 #bar button svg{display:block;margin:auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 #seek{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--lamp);cursor:pointer}
@@ -36,6 +37,7 @@ body.idle{cursor:none}
   <p>A 64k intro written in Rust by HABJAN with the help of AI. Best in the dark, with headphones.</p>
   <button id="play" disabled>Compiling shaders</button>
   <p id="note" role="status"></p>
+  <img id="visits" height="20" alt="Number of visits to this page" src="https://hits.sh/beegoesmoo.co.uk/halocline/intro.html.svg?label=visits&amp;color=ffb066&amp;labelColor=4b3150&amp;style=flat-square">
 </main>
 <div id="bar" hidden>
   <button id="pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="ppi" d="M8 5v14M16 5v14"/></svg></button>
