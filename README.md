@@ -4,7 +4,7 @@
 
 ![A hooded boatman before a glowing spiked sphere in a flooded concrete hall](docs/cover.jpg)
 
-**[Watch it in your browser](http://beegoesmoo.co.uk/halocline/intro.html)** · **[How it works](http://beegoesmoo.co.uk/halocline/how-it-works.html)** · **[Download the .exe](bin/halocline.exe)** (64 KB)
+**[Watch it in your browser](http://beegoesmoo.co.uk/halocline/intro.html)** · **[How it works](http://beegoesmoo.co.uk/halocline/how-it-works.html)** · **[Download the .exe](https://github.com/jhabjan/Halocline/releases/latest/download/halocline.exe)** (64 KB)
 
 Before dawn, a boatman with a lantern crosses the sea to a drowned concrete temple and wakes the sun.
 
@@ -18,7 +18,7 @@ Halocline is modelled on the 64 KB intros of the [demoscene](https://en.wikipedi
 
 ## Run it
 
-**Windows:** start `bin/halocline.exe`, then choose Yes for fullscreen or No for a window. Esc quits. You need 64-bit Windows and a graphics driver with OpenGL 3.3 or newer. The file isn't signed, so Windows may ask you to confirm: *More info*, then *Run anyway*.
+**Windows:** download [halocline.exe](https://github.com/jhabjan/Halocline/releases/latest/download/halocline.exe) and start it, then choose Yes for fullscreen or No for a window. Esc quits. You need 64-bit Windows and a graphics driver with OpenGL 3.3 or newer. The file isn't signed, so Windows may ask you to confirm: *More info*, then *Run anyway*.
 
 **Browser:** open the [web version](http://beegoesmoo.co.uk/halocline/intro.html). You need WebGL 2, and a computer with a real graphics card is best. The first start can take a minute while your graphics driver compiles the shaders. Keys: Space pauses, M mutes, F is fullscreen.
 
