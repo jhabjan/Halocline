@@ -2,7 +2,7 @@
 
 # HALOCLINE
 
-**A two-minute real-time film in a 64,000-byte Windows program, written in Rust by HABJAN.**
+**A two-minute real-time film in a 64,000-byte Windows program, written in Rust by HABJAN with the help of AI (Opus 5.6, Medium).**
 
 <a href="http://beegoesmoo.co.uk/halocline/intro.html"><img src="docs/cover.jpg" width="100%" alt="A hooded boatman before a glowing spiked sphere in a flooded concrete hall"></a>
 
