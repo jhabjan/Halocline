@@ -1,0 +1,23 @@
+[package]
+name = "halocline"
+version = "1.0.0"
+edition = "2021"
+build = "build.rs"
+description = "A 64 KB demoscene-style intro in Rust"
+authors = ["HABJAN"]
+repository = "https://github.com/jhabjan/Halocline"
+readme = "README.md"
+
+[[bin]]
+name = "halocline"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"

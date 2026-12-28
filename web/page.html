@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halocline by HABJAN</title>
+<meta name="description" content="Halocline by HABJAN: a two-minute real-time film in 64 kilobytes, modelled on the 64 KB intros of the demoscene. Runs in the browser with WebAssembly and WebGL 2.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--ink:#eef0f3;--dim:#a9b0bd;--lamp:#ffb066}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#000;color:var(--ink);font:300 16px/1.5 "Segoe UI","Helvetica Neue",Arial,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;min-width:44px}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:3px;border-radius:4px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;background:radial-gradient(ellipse at center,#0006,#000b)}
+#start h1{font-weight:200;font-size:clamp(34px,8vw,84px);line-height:1.05;letter-spacing:.24em;margin:0 -.24em 10px 0}
+#start p{margin:0;color:var(--dim);max-width:44ch}
+#play{margin:34px 0 18px;padding:0 38px;min-height:54px;border-radius:27px;background:var(--lamp);color:#1c0f04;font-weight:500;font-size:18px}
+#play:disabled{background:#ffffff1f;color:var(--ink);cursor:default}
+#note{min-height:3em}
+#bar{position:fixed;inset:auto 0 0 0;display:flex;align-items:center;gap:10px;padding:26px 16px 10px;background:linear-gradient(#0000,#000c);transition:opacity .35s}
+#bar button svg{display:block;margin:auto;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+#seek{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--lamp);cursor:pointer}
+#time{font-variant-numeric:tabular-nums;font-size:14px;color:var(--dim);white-space:nowrap}
+body.idle #bar{opacity:0}
+body.idle{cursor:none}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Real-time 3D film"></canvas>
+<main id="start">
+  <h1>HALOCLINE</h1>
+  <p>A 64k intro in Rust by HABJAN. Best in the dark, with headphones.</p>
+  <button id="play" disabled>Compiling shaders</button>
+  <p id="note" role="status"></p>
+</main>
+<div id="bar" hidden>
+  <button id="pp" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="ppi" d="M8 5v14M16 5v14"/></svg></button>
+  <input id="seek" type="range" min="0" max="117" step="0.1" value="0" aria-label="Position in the film">
+  <span id="time">0:00 / 1:57</span>
+  <button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.500z"/><path id="mutei" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg></button>
+  <button id="full" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+</div>
+
+<!-- every pass of the picture: the exe's shader, selected by "#define P n" -->
+<script id="glsl" type="x-shader/x-fragment">/*GLSL*/</script>
+
+<script>
+{
+const LENGTH = 117, $ = id => document.getElementById(id);
+// Rust compiled to WebAssembly: camera, light, story beats, and the synthesiser with its score
+const WASM = Uint8Array.from(atob("/*WASM*/"), c => c.charCodeAt(0));
+const say = t => $('note').textContent = t;
+const fail = t => { $('play').hidden = true; say(t); };
+
+/* ---------- picture: WebGL 2 version of engine.rs ---------- */
+const canvas = $('c');
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+const VERT = '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID%2,gl_VertexID/2)*4.-1.,0,1);}';
+const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n';
+const SAMPLERS = ['TN', 'TW', 'TS', 'TL', 'TA', 'TB', 'TT'];
+let rust, prog = [], loc = [], tex = [], fbo, pic = [1, 1], off = [0, 0], key = '', lastShot = -1, since = 0, no = 0, scale = 0.35, lost = false;
+
+async function compile() {
+  const src = $('glsl').textContent, par = gl.getExtension('KHR_parallel_shader_compile');
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  gl.shaderSource(vs, VERT); gl.compileShader(vs);
+  const list = [];
+  const make = i => {
+    const p = gl.createProgram(), f = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(f, HEAD + '#define P ' + i + '\n' + src); gl.compileShader(f);
+    gl.attachShader(p, vs); gl.attachShader(p, f); gl.linkProgram(p);
+    return { p, f };
+  };
+  if (par) for (let i = 0; i < 7; i++) list.push(make(i));
+  for (let i = 0; i < 7; i++) {
+    status.shaders = i; show();
+    await new Promise(r => setTimeout(r, 20));
+    const { p, f } = list[i] || make(i);
+    while (par && !gl.isContextLost() && !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 50));
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Shader ' + i + ': ' + (gl.getShaderInfoLog(f) || gl.getProgramInfoLog(p) || 'the driver gave no reason'));
+    gl.useProgram(p);
+    SAMPLERS.forEach((n, k) => gl.uniform1i(gl.getUniformLocation(p, n), k));
+    loc[i] = gl.getUniformLocation(p, 'U[0]') || gl.getUniformLocation(p, 'U');
+    prog[i] = p;
+  }
+  status.shaders = 7;
+}
+
+function titles() {
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 2048, 1024); g.fillStyle = '#fff'; g.textBaseline = 'middle';
+  for (const [s, y, size, gap] of [['HALOCLINE', 256, 150, 62], ['64 kilobytes of rust by HABJAN', 768, 76, 14]]) {
+    g.font = (size > 100 ? '200 ' : '400 ') + size + 'px "Segoe UI Light","Segoe UI","Helvetica Neue",Arial,sans-serif';
+    const w = [...s].map(ch => g.measureText(ch).width + gap);
+    let x = 1024 - (w.reduce((a, b) => a + b) - gap) / 2;
+    [...s].forEach((ch, i) => { g.fillText(ch, x, y); x += w[i]; });
+  }
+  return c;
+}
+
+// filter: 0 nearest, 1 linear, 2 mipmapped. repeat: 0 no, 1 both ways, 2 sideways only
+function texture(i, w, h, repeat, filter, fmt, source) {
+  if (tex[i]) gl.deleteTexture(tex[i]);
+  tex[i] = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[i]);
+  if (source) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, source);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, gl.RGBA, gl.FLOAT, null);
+  const set = (k, v) => gl.texParameteri(gl.TEXTURE_2D, k, v);
+  set(gl.TEXTURE_MIN_FILTER, [gl.NEAREST, gl.LINEAR, gl.LINEAR_MIPMAP_LINEAR][filter]);
+  set(gl.TEXTURE_MAG_FILTER, filter ? gl.LINEAR : gl.NEAREST);
+  set(gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  set(gl.TEXTURE_WRAP_T, repeat === 1 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  if (filter === 2) gl.generateMipmap(gl.TEXTURE_2D);
+}
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 1920 / innerWidth, 2);
+  const w = Math.max(2, Math.round(innerWidth * d)), h = Math.max(2, Math.round(innerHeight * d));
+  if (canvas.width === w && canvas.height === h && tex[4]) return;
+  canvas.width = w; canvas.height = h;
+  pic = [Math.min(w, Math.floor(h * 2.39)), Math.min(h, Math.floor(w / 2.39) & ~1)];
+  off = [(w - pic[0]) >> 1, (h - pic[1]) >> 1];
+  texture(4, ...pic, 0, 0, gl.RGBA16F);
+  texture(5, ...pic, 0, 2, gl.RGBA16F);
+  texture(6, ...pic, 0, 2, gl.RGBA16F);
+  since = 0;
+}
+
+function pass(p, target, w, h, u) {
+  const hist = 5 + (no & 1); // written this frame
+  [0, 1, 2, 3, p === 6 ? hist : 4, 11 - hist, 7].forEach((t, k) => {
+    gl.activeTexture(gl.TEXTURE0 + k);
+    gl.bindTexture(gl.TEXTURE_2D, t === target ? null : tex[t]);
+  });
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target < 8 ? fbo : null);
+  if (target < 8) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex[target], 0);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(prog[p]);
+  gl.uniform4fv(loc[p], u);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (target < 8 && target !== 3 && target !== 4) {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[target]); gl.generateMipmap(gl.TEXTURE_2D);
+  }
+}
+
+const one = new Uint8Array(4);
+/** Draws the film at time t and returns how long the GPU took, in ms. */
+function draw(t, dt) {
+  const clock = performance.now(), s = rust.shot(t);
+  if (s !== lastShot) { lastShot = s; since = 0; }
+  const cut = since === 0, extra = cut ? 5 : 1; // a cut has no history, so give it a few extra samples
+  for (let n = 0; n < extra; n++) {
+    const u = new Float32Array(rust.memory.buffer, rust.frame(t, dt, pic[0], pic[1], since, no, scale), 80).slice();
+    u[72] = off[0]; u[73] = off[1];
+    if (n === 0) {
+      pass(1, 1, 512, 512, u);
+      pass(2, 2, 384, 192, u);
+      const k = u.slice(20, 23).join();
+      if (k !== key) { key = k; pass(3, 3, 1024, 1024, u); }
+    }
+    pass(4, 4, Math.max(1, pic[0] * scale | 0), Math.max(1, pic[1] * scale | 0), u);
+    pass(5, 5 + (no & 1), ...pic, u);
+    if (n === extra - 1) pass(6, 99, canvas.width, canvas.height, u);
+    no++; since++;
+  }
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); // wait for the GPU, so the clock below is honest
+  return cut ? 0 : performance.now() - clock;
+}
+
+/* ---------- sound: the Rust synth in a worker ---------- */
+let audio, buffer, node, gain, muted = false;
+function compose() {
+  const code = `onmessage=async e=>{try{
+    const {instance:{exports:x}}=await WebAssembly.instantiate(e.data,{e:{progress:p=>postMessage(p)}});
+    const at=x.compose(),n=x.samples();if(!at)throw new Error('not enough memory');
+    const s=new Int16Array(x.memory.buffer,at,n*2),l=new Float32Array(n),r=new Float32Array(n);
+    for(let i=0;i<n;i++){l[i]=s[i*2]/32768;r[i]=s[i*2+1]/32768}
+    postMessage([l,r],[l.buffer,r.buffer])}catch(err){postMessage(String(err))}}`;
+  return new Promise((ok, no) => {
+    const w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    w.onerror = e => no(new Error(e.message || 'worker blocked'));
+    w.onmessage = e => {
+      if (typeof e.data === 'number') { status.music = e.data; show(); }
+      else if (typeof e.data === 'string') no(new Error(e.data));
+      else {
+        w.terminate();
+        buffer = new AudioBuffer({ length: e.data[0].length, numberOfChannels: 2, sampleRate: 44100 });
+        buffer.copyToChannel(e.data[0], 0); buffer.copyToChannel(e.data[1], 1);
+        status.music = 6; ok();
+      }
+    };
+    w.postMessage(WASM);
+  });
+}
+
+/* ---------- loading ---------- */
+const status = { shaders: 0, music: 0 };
+function show() {
+  const compiling = status.shaders < 7;
+  $('play').textContent = compiling ? 'Compiling shader ' + (status.shaders + 1) + ' of 7' : status.music < 6 ? 'Composing music, ' + Math.round(status.music / 6 * 100) + '%' : 'Starting';
+  say(compiling ? 'Your graphics driver is building the picture code for your machine. The first time can take a minute.' : status.music < 6 ? 'The synthesiser is playing the score into memory.' : '');
+}
+async function load() {
+  if (!gl) return fail('This needs WebGL 2, which this browser or device doesn’t offer. Try a current Chrome, Edge or Firefox on a computer.');
+  if (!gl.getExtension('EXT_color_buffer_float')) return fail('This graphics chip can’t draw to floating-point images, which the film needs.');
+  show();
+  rust = (await WebAssembly.instantiate(WASM, { e: { progress() {} } })).instance.exports;
+  const music = compose().catch(e => { console.warn(e); buffer = null; status.music = 6; });
+  await compile();
+  fbo = gl.createFramebuffer();
+  gl.bindVertexArray(gl.createVertexArray());
+  texture(0, 512, 512, 1, 2, gl.RGBA16F); texture(1, 512, 512, 1, 2, gl.RGBA16F);
+  texture(2, 384, 192, 2, 2, gl.RGBA16F); texture(3, 1024, 1024, 0, 0, gl.RGBA32F);
+  texture(7, 2048, 1024, 0, 2, gl.R8, titles());
+  resize();
+  pass(0, 0, 512, 512, new Float32Array(80));
+  // the start screen is the film itself, which also tells us what this GPU can take
+  for (let i = 0; i < 14; i++) {
+    const ms = draw(37, 1 / 60);
+    if (ms && i > 1 && i < 10) scale = Math.min(1, Math.max(.3, scale * Math.min(1.25, Math.max(.6, Math.sqrt(12 / Math.max(ms, .5))))));
+    await new Promise(r => requestAnimationFrame(r));
+  }
+  show(); await music;
+  $('play').disabled = false; $('play').textContent = 'Play';
+  say(buffer ? '1 minute 57, with sound' : 'The soundtrack couldn’t be made in this browser, so it will play silently.');
+  $('play').focus({ preventScroll: true });
+}
+
+/* ---------- playback: the picture follows the sound card ---------- */
+let playing = false, origin = 0, at = 0, last = 0, drift = 0, idle = 0;
+const wall = () => performance.now() / 1000;
+const clock = () => {
+  if (!playing) return at;
+  let t = wall() - origin + drift;
+  if (audio && audio.state === 'running') {
+    const e = audio.currentTime - audio.base - (audio.outputLatency || 0) - t;
+    drift += Math.abs(e) > .15 ? e : e * .05;
+    t = wall() - origin + drift;
+  }
+  return Math.max(0, t);
+};
+function run(from) {
+  if (node) { node.onended = null; node.stop(); node = null; }
+  at = from; drift = 0; origin = wall() - from; last = from; playing = true;
+  if (buffer) {
+    if (!audio) { audio = new (window.AudioContext || webkitAudioContext)({ sampleRate: 44100 }); gain = audio.createGain(); gain.connect(audio.destination); }
+    audio.resume();
+    gain.gain.value = muted ? 0 : 1;
+    node = audio.createBufferSource(); node.buffer = buffer; node.connect(gain);
+    node.start(audio.currentTime, from); audio.base = audio.currentTime - from;
+  }
+  $('start').hidden = true; $('bar').hidden = false;
+  icon(); wake(); requestAnimationFrame(tick);
+}
+function stop() {
+  at = clock(); playing = false;
+  if (node) { node.stop(); node = null; }
+  icon(); wake();
+}
+const toggle = () => playing ? stop() : run(at >= LENGTH ? 0 : at);
+const mmss = t => (t / 60 | 0) + ':' + String(t % 60 | 0).padStart(2, '0');
+function hud(t) { if (document.activeElement !== $('seek') || playing) $('seek').value = t; $('time').textContent = mmss(t) + ' / 1:57'; }
+function icon() {
+  $('ppi').setAttribute('d', playing ? 'M8 5v14M16 5v14' : 'M7 4.500v15l12-7.500z');
+  $('pp').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+}
+let ticking = 0;
+function tick(stamp) {
+  if (!playing || lost || stamp === ticking) return; // one loop only, even right after a seek
+  ticking = stamp;
+  const t = Math.max(clock(), last);
+  if (t >= LENGTH) {
+    stop(); at = 0; $('bar').hidden = true; $('start').hidden = false;
+    $('play').textContent = 'Play again'; lastShot = -1; draw(37, 1 / 60); return;
+  }
+  const ms = draw(t, Math.max(t - last, .001));
+  if (ms > 14.5) scale = Math.max(.3, scale * .96); else if (ms && ms < 9.5) scale = Math.min(1, scale * 1.01);
+  last = t; hud(t);
+  document.body.classList.toggle('idle', wall() > idle);
+  requestAnimationFrame(tick);
+}
+const wake = () => { idle = wall() + 2.5; document.body.classList.remove('idle'); };
+
+$('play').onclick = () => run(0);
+$('pp').onclick = toggle;
+$('mute').onclick = () => {
+  muted = !muted; if (gain) gain.gain.value = muted ? 0 : 1;
+  $('mutei').setAttribute('d', muted ? 'M16 9.500l5 5M21 9.500l-5 5' : 'M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11');
+  $('mute').setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+};
+$('full').onclick = () => {
+  const d = document, done = d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.();
+  done?.catch(() => {});
+};
+$('seek').oninput = e => {
+  const t = +e.target.value, was = playing;
+  if (was) run(t); else { at = last = t; since = 0; for (let i = 0; i < 6; i++) draw(t, 1 / 60); }
+  since = 0; hud(t); wake();
+};
+canvas.onclick = () => { if (!$('bar').hidden) toggle(); };
+addEventListener('pointermove', wake);
+addEventListener('keydown', e => {
+  if ($('bar').hidden) return;
+  wake();
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+  if (e.key === ' ') { e.preventDefault(); toggle(); }
+  if (e.key === 'f') $('full').click();
+  if (e.key === 'm') $('mute').click();
+});
+addEventListener('resize', () => {
+  if (!tex[4] || lost) return;
+  resize(); key = '';
+  if (!playing) for (let i = 0; i < 6; i++) draw($('start').hidden ? at : 37, 1 / 60);
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); lost = true; if (playing) stop();
+  $('bar').hidden = true; $('start').hidden = false;
+  fail('The graphics driver reset itself, usually because the film was too heavy for this GPU. Reload the page to try again.');
+});
+load().catch(e => { console.error(e); fail('Couldn’t start. ' + String(e.message).slice(0, 400)); });
+}
+</script>
+</body>
+</html>
